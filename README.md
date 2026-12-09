@@ -1,120 +1,351 @@
 # Wisecow – AccuKnox DevOps Trainee Practical Assessment
 
-Containerization and Kubernetes deployment of the Wisecow application, with Docker Hub image publishing, GitHub Actions CI/CD, NGINX Ingress, and TLS.
+Containerization and Kubernetes deployment of the Wisecow application, Docker Hub image publishing through GitHub Actions, NGINX Ingress with TLS, and Linux monitoring scripts.
 
-## Architecture
+## 1. Project Overview
 
-1. GitHub repository stores the application and deployment configuration.
+This project demonstrates containerization, Kubernetes deployment, CI/CD automation, application health checking, and system monitoring using DevOps tools.
+
+### Architecture
+
+1. GitHub repository stores the application source code and deployment configuration.
 2. GitHub Actions builds the Docker image on an Ubuntu-hosted runner.
 3. GitHub Actions pushes commit-SHA and `latest` tags to Docker Hub.
-4. A Windows self-hosted GitHub Actions runner updates the local Docker Desktop Kubernetes deployment.
-5. Kubernetes performs a rolling update of the Wisecow pods.
-6. NGINX Ingress terminates HTTPS and forwards traffic to `wisecow-service` on port 4499.
+4. Kubernetes runs the Wisecow application using the published Docker image.
+5. NGINX Ingress routes incoming HTTPS traffic to the Wisecow Kubernetes Service.
+6. TLS provides encrypted communication between clients and the application.
+7. Bash scripts monitor Linux system health and application availability.
 
-## Prerequisites
+## 2. Technologies Used
+
+- Docker
+- Kubernetes
+- Docker Desktop
+- Git and GitHub
+- GitHub Actions
+- Docker Hub
+- NGINX Ingress Controller
+- TLS/SSL
+- Bash scripting
+- Linux
+
+## 3. Prerequisites
 
 - Docker Desktop with Kubernetes enabled.
 - `kubectl` configured for the intended Docker Desktop cluster.
-- Docker Hub repository: `shakthivelk24/wisecow-devops-accuknox`.
+- Docker Hub account and repository: `shakthivelk24/wisecow-devops-accuknox`.
 - Public GitHub repository.
 - NGINX Ingress Controller installed and reachable.
-- Windows self-hosted GitHub Actions runner for deployment to local Kubernetes.
+- Linux environment or WSL for running the Bash monitoring scripts.
 
-## Application source
+## 4. Application Source
 
-Keep the original `wisecow.sh` from the upstream Wisecow repository in the repository root. This project configuration expects the script to listen on TCP port 4499.
+Keep the original `wisecow.sh` from the upstream Wisecow repository in the repository root.
 
-Ensure shell files use LF line endings. `.gitattributes` enforces LF for `.sh` files.
+The Docker configuration expects the application to listen on TCP port `4499`.
 
-## Build and run locally
+Ensure shell files use LF line endings. The `.gitattributes` file enforces LF for `.sh` files.
+
+## 5. Docker Containerization
+
+Build the Docker image:
 
 ```powershell
 docker build -t wisecow-app:local .
+```
+
+Run the container:
+
+```powershell
 docker run --rm -p 4499:4499 wisecow-app:local
 ```
 
-Open `http://localhost:4499`.
+Open the application:
 
-## Kubernetes deployment
+```text
+http://localhost:4499
+```
 
-The manifests are in `k8s/`.
+## 6. Kubernetes Deployment
+
+The Kubernetes manifests are available in the `k8s/` directory.
+
+Apply the Deployment:
 
 ```powershell
 kubectl apply -f k8s/deployment.yaml
+```
+
+Apply the Service:
+
+```powershell
 kubectl apply -f k8s/service.yaml
+```
+
+Check the Deployment:
+
+```powershell
 kubectl rollout status deployment/wisecow-deployment
 kubectl get pods -l app=wisecow
 kubectl get svc wisecow-service
 ```
 
-The initial Deployment image is `shakthivelk24/wisecow-devops-accuknox:v2`. The CI workflow subsequently deploys immutable commit-SHA tags.
+The initial Deployment image is:
 
-## TLS certificate and Secret
+```text
+shakthivelk24/wisecow-devops-accuknox:v2
+```
 
-The Ingress expects a Secret named `wisecow-tls` in the `default` namespace.
+## 7. GitHub Actions CI/CD
 
-From the repository root in PowerShell:
+Workflow file:
+
+```text
+.github/workflows/ci-cd.yaml
+```
+
+The GitHub Actions workflow:
+
+1. Triggers when code is pushed to the `main` branch.
+2. Checks out the source code.
+3. Sets up Docker Buildx.
+4. Authenticates with Docker Hub using GitHub Secrets.
+5. Builds the Wisecow Docker image.
+6. Pushes the image to Docker Hub using two tags:
+   - Commit SHA
+   - `latest`
+
+### GitHub Repository Secrets
+
+Navigate to:
+
+`GitHub Repository → Settings → Secrets and variables → Actions`
+
+Create the following secrets:
+
+| Secret | Value |
+|---|---|
+| `DOCKERHUB_USERNAME` | `shakthivelk24` |
+| `DOCKERHUB_TOKEN` | Docker Hub access token with Read & Write permissions |
+
+### Docker Hub Image
+
+```text
+shakthivelk24/wisecow-devops-accuknox:latest
+```
+
+**Deployment note:** This workflow automates Docker image building and publishing. Kubernetes deployment is performed manually using `kubectl`. Automatic deployment to the local Docker Desktop cluster is not configured because this version does not use a self-hosted runner.
+
+### Manually update the Kubernetes Deployment
+
+After a successful GitHub Actions run, update the Deployment with the newly published image.
+
+For the latest tag:
+
+```powershell
+kubectl set image deployment/wisecow-deployment wisecow=shakthivelk24/wisecow-devops-accuknox:latest
+```
+
+Verify the rollout:
+
+```powershell
+kubectl rollout status deployment/wisecow-deployment
+kubectl get pods -l app=wisecow
+```
+
+For reproducible deployments, use the commit-SHA image tag shown in the successful GitHub Actions run instead of `latest`.
+
+## 8. TLS Certificate and Kubernetes Secret
+
+The Ingress expects a Kubernetes Secret named `wisecow-tls` in the `default` namespace.
+
+Generate the certificate and create/update the Secret using:
 
 ```powershell
 .\scripts\create-tls-secret.ps1
 ```
 
-This creates local `tls.crt` and `tls.key` files and creates/updates the Kubernetes TLS Secret. These files are ignored by Git. Never commit the private key.
+This script creates local `tls.crt` and `tls.key` files and creates or updates the Kubernetes TLS Secret.
 
-The included certificate is self-signed and intended for local testing. Browsers will warn until the certificate is explicitly trusted. For production, use a certificate from a trusted CA and manage renewal.
+**Security:** Never commit the private key or certificate files to the public GitHub repository.
 
-## Ingress and local hostname
+The included certificate is self-signed and intended for local testing. Browsers may display a certificate trust warning. For production, use a trusted CA certificate and configure renewal.
+
+## 9. NGINX Ingress Configuration
+
+The Ingress manifest is located at:
+
+```text
+k8s/ingress.yaml
+```
 
 Apply the Ingress:
 
 ```powershell
 kubectl apply -f k8s/ingress.yaml
+```
+
+Verify it:
+
+```powershell
 kubectl get ingress wisecow-ingress
 kubectl describe ingress wisecow-ingress
 ```
 
-The Ingress routes `wisecow.local` to `wisecow-service:4499`.
+The Ingress routes requests for:
 
-For local hostname resolution, add this line to the Windows hosts file only after confirming the NGINX controller is exposed on localhost ports 80 and 443:
+```text
+wisecow.local
+```
+
+to:
+
+```text
+wisecow-service:4499
+```
+
+For local hostname resolution, add the following entry to the Windows hosts file after confirming that the NGINX Ingress Controller exposes ports 80 and 443 on localhost:
 
 ```text
 127.0.0.1 wisecow.local
 ```
 
-Hosts file: `C:\Windows\System32\drivers\etc\hosts`
+Hosts file location:
 
-The exact address/port mapping depends on how the installed NGINX Ingress Controller is exposed by the local Kubernetes distribution. Verify its Service and port mappings before assuming localhost works.
+```text
+C:\Windows\System32\drivers\etc\hosts
+```
 
-## GitHub Actions secrets
+The exact address and port mapping depends on how the Ingress Controller is exposed by Docker Desktop Kubernetes.
 
-In GitHub: Settings → Secrets and variables → Actions → Repository secrets.
+## 10. Problem Statement 2 – Bash Scripting
 
-Create:
+Two objectives were selected and implemented using Bash.
 
-- `DOCKERHUB_USERNAME` = `shakthivelk24`
-- `DOCKERHUB_TOKEN` = Docker Hub access token with Read & Write permissions
+### Objective 1: System Health Monitoring Script
 
-Do not store credentials in YAML or commit them.
+File:
 
-## CI/CD workflow
+```text
+scripts/system_health.sh
+```
 
-`.github/workflows/ci-cd.yaml`:
+The script monitors Linux system resources and reports threshold violations.
 
-- Runs on pushes to `main` and manual workflow dispatch.
-- Builds the Docker image on `ubuntu-latest`.
-- Pushes both the commit-SHA tag and `latest` to Docker Hub.
-- Deploys the commit-SHA image to local Kubernetes using a Windows self-hosted runner.
-- Waits for the Deployment rollout.
+**Features:**
 
-### Self-hosted runner requirement
+- CPU usage monitoring.
+- Memory usage monitoring.
+- Disk space monitoring.
+- Running process count.
+- Top five CPU-consuming processes.
+- Threshold-based alerts.
+- Log file generation.
 
-GitHub-hosted runners cannot directly reach a Kubernetes cluster running only on your Windows machine. Register a Windows x64 self-hosted runner on the machine that can access the Docker Desktop Kubernetes context.
+**Configured thresholds:**
 
-The runner must have `kubectl` installed and configured for the correct cluster. Keep the runner service running.
+| Metric | Alert threshold |
+|---|---:|
+| CPU usage | Above 80% |
+| Memory usage | Above 80% |
+| Disk usage | Above 80% |
 
-Security: this workflow is intended for trusted pushes to `main`. Do not run untrusted pull-request code on a self-hosted runner. Restrict repository write access and runner group access. A public repository's self-hosted runner should not be exposed to arbitrary contributor workflows.
+**Execute the script:**
 
-## Validation checklist
+```bash
+chmod +x scripts/system_health.sh
+./scripts/system_health.sh
+```
+
+The script displays the system health report and records alerts in:
+
+```text
+system_health.log
+```
+
+### Objective 4: Application Health Checker
+
+File:
+
+```text
+scripts/application_health.sh
+```
+
+The script checks application availability using HTTP status codes.
+
+**Features:**
+
+- Sends HTTP requests using `curl`.
+- Checks HTTP response status codes.
+- Identifies whether the application is UP or DOWN.
+- Uses connection and request timeouts.
+- Records health-check results in a log file.
+
+**Execute the script:**
+
+```bash
+chmod +x scripts/application_health.sh
+```
+
+Check the Wisecow application:
+
+```bash
+./scripts/application_health.sh http://localhost:4499
+```
+
+**Expected results:**
+
+| HTTP response | Application status |
+|---|---|
+| 200–399 | UP |
+| 400–599 | DOWN |
+| Connection failure / timeout | DOWN |
+
+The results are recorded in:
+
+```text
+application_health.log
+```
+
+Both scripts are designed for Linux and can be tested using a Linux VM or WSL.
+
+## 11. Project Directory Structure
+
+```text
+wisecow-devops-accuknox/
+│
+├── .github/
+│   └── workflows/
+│       └── ci-cd.yaml
+│
+├── k8s/
+│   ├── deployment.yaml
+│   ├── service.yaml
+│   └── ingress.yaml
+│
+├── scripts/
+│   ├── create-tls-secret.ps1
+│   ├── system_health.sh
+│   └── application_health.sh
+│
+├── Dockerfile
+├── .dockerignore
+├── .gitattributes
+├── .gitignore
+├── wisecow.sh
+└── README.md
+```
+
+## 12. Validation Checklist
+
+### Docker
+
+```powershell
+docker images
+docker ps
+```
+
+### Kubernetes
 
 ```powershell
 kubectl get deployment wisecow-deployment
@@ -125,11 +356,32 @@ kubectl get secret wisecow-tls
 kubectl rollout status deployment/wisecow-deployment
 ```
 
-Check the GitHub Actions run and confirm that both jobs succeed. Verify that the new commit-SHA image tag exists in Docker Hub.
+### GitHub Actions
 
-## Important limitations
+- Verify that the workflow runs successfully.
+- Confirm that the Docker image is pushed to Docker Hub.
+- Verify that both `latest` and commit-SHA tags exist.
 
-- A self-signed certificate provides encryption but is not automatically trusted by browsers.
-- Local HTTPS requires the Ingress controller to expose HTTP/HTTPS ports to the Windows host and the hostname to resolve to the correct address.
-- Local-cluster deployment depends on the Windows self-hosted runner being online and having access to the intended Kubernetes context.
-- The application source `wisecow.sh` is not recreated in this configuration bundle. Retain the original upstream application script.
+### Bash Scripts
+
+```bash
+./scripts/system_health.sh
+./scripts/application_health.sh http://localhost:4499
+```
+
+Verify that both scripts produce the expected output and log files.
+
+## 13. Important Limitations
+
+- GitHub Actions currently automates Docker image building and publishing only.
+- Kubernetes deployment requires a manual `kubectl` command.
+- A self-signed TLS certificate is not automatically trusted by browsers.
+- Local HTTPS requires the NGINX Ingress Controller to expose the required ports to the Windows host.
+- Bash monitoring scripts require a Linux environment and tools such as `curl`, `awk`, `free`, and `ps`.
+- The original upstream `wisecow.sh` application source must be retained in the repository.
+
+## 14. Conclusion
+
+This project demonstrates practical DevOps implementation through Docker containerization, Kubernetes deployment, GitHub Actions-based CI, Docker Hub image publishing, NGINX Ingress, and TLS configuration.
+
+Additionally, two Bash scripting objectives demonstrate Linux system health monitoring and application availability checking.
